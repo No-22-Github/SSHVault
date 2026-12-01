@@ -66,18 +66,6 @@ extension View {
         }
     }
 
-    /// Paints the macOS window and titlebar seamlessly with the active theme background on macOS 15+.
-    @ViewBuilder
-    func adaptiveWindowBackground(_ color: Color) -> some View {
-        if #available(macOS 15.0, *) {
-            self
-                .containerBackground(color, for: .window)
-                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        } else {
-            self
-        }
-    }
-
     /// Uses native Liquid Glass button styles on macOS 26+, falling back to bordered styles on older macOS.
     @ViewBuilder
     func adaptiveActionButtonStyle(prominent: Bool = false) -> some View {
