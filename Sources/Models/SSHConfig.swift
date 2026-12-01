@@ -2,11 +2,14 @@ import Foundation
 
 /// Parses and writes SSH config files
 struct SSHConfig {
-    /// Parse an SSH config file into host entries
-    static func parse(content: String) -> [SSHHost] {
+    /// Parse an SSH config file into host entries, preserving any top-level preamble
+    /// (such as `Include` directives or global options before the first `Host` block).
+    static func parseWithPreamble(content: String) -> (preamble: String, hosts: [SSHHost]) {
         var hosts: [SSHHost] = []
+        var preambleLines: [String] = []
         var currentHost: SSHHost?
         var pendingComment = ""
+        var seenFirstHost = false
 
         let lines = content.components(separatedBy: .newlines)
 
@@ -15,7 +18,15 @@ struct SSHConfig {
 
             // Skip empty lines
             if trimmed.isEmpty {
-                if currentHost == nil {
+                if !seenFirstHost {
+                    if !pendingComment.isEmpty {
+                        preambleLines.append(contentsOf: pendingComment.components(separatedBy: "\n"))
+                        pendingComment = ""
+                    }
+                    if !preambleLines.isEmpty {
+                        preambleLines.append("")
+                    }
+                } else if currentHost == nil {
                     pendingComment = ""
                 }
                 continue
@@ -35,6 +46,7 @@ struct SSHConfig {
             guard let key = parts.key else { continue }
 
             if key.lowercased() == "host" {
+                seenFirstHost = true
                 // Save previous host
                 if let host = currentHost {
                     hosts.append(host)
@@ -43,17 +55,17 @@ struct SSHConfig {
                 // Extract SSHVault metadata tags from comments
                 let commentLines = pendingComment.components(separatedBy: "\n")
                 var userComments: [String] = []
-                for line in commentLines {
-                    if line.hasPrefix("# @label ") {
-                        currentHost?.label = String(line.dropFirst("# @label ".count))
-                    } else if line.hasPrefix("# @icon ") {
-                        currentHost?.icon = String(line.dropFirst("# @icon ".count))
-                    } else if line.hasPrefix("# @sftppath ") {
-                        currentHost?.sftpPath = String(line.dropFirst("# @sftppath ".count))
-                    } else if line.hasPrefix("# @sshinitpath ") {
-                        currentHost?.sshInitPath = String(line.dropFirst("# @sshinitpath ".count)) != "no"
-                    } else {
-                        userComments.append(line)
+                for commentLine in commentLines {
+                    if commentLine.hasPrefix("# @label ") {
+                        currentHost?.label = String(commentLine.dropFirst("# @label ".count))
+                    } else if commentLine.hasPrefix("# @icon ") {
+                        currentHost?.icon = String(commentLine.dropFirst("# @icon ".count))
+                    } else if commentLine.hasPrefix("# @sftppath ") {
+                        currentHost?.sftpPath = String(commentLine.dropFirst("# @sftppath ".count))
+                    } else if commentLine.hasPrefix("# @sshinitpath ") {
+                        currentHost?.sshInitPath = String(commentLine.dropFirst("# @sshinitpath ".count)) != "no"
+                    } else if !commentLine.isEmpty {
+                        userComments.append(commentLine)
                     }
                 }
                 currentHost?.comment = userComments.joined(separator: "\n")
@@ -61,36 +73,71 @@ struct SSHConfig {
             } else if var host = currentHost {
                 applyDirective(key: key, value: parts.value, to: &host)
                 currentHost = host
+            } else {
+                // Top-level directive before the first Host block (e.g., Include, AddKeysToAgent)
+                if !pendingComment.isEmpty {
+                    preambleLines.append(contentsOf: pendingComment.components(separatedBy: "\n"))
+                    pendingComment = ""
+                }
+                preambleLines.append(line)
             }
         }
 
         // Don't forget the last host
         if let host = currentHost {
             hosts.append(host)
+        } else if !pendingComment.isEmpty {
+            preambleLines.append(contentsOf: pendingComment.components(separatedBy: "\n"))
         }
 
-        return hosts
+        // Trim trailing empty lines from preamble
+        while preambleLines.last == "" {
+            preambleLines.removeLast()
+        }
+
+        return (preambleLines.joined(separator: "\n"), hosts)
     }
 
-    /// Parse a directive line into key and value
+    /// Parse an SSH config file into host entries
+    static func parse(content: String) -> [SSHHost] {
+        parseWithPreamble(content: content).hosts
+    }
+
+    /// Parse a directive line into key and value.
+    /// OpenSSH supports "Key Value", "Key\tValue", "Key=Value", and "Key = Value",
+    /// while values themselves may contain "=" (e.g., ProxyCommand, SetEnv).
     private static func splitDirective(_ line: String) -> (key: String?, value: String) {
-        // SSH config supports both "Key Value" and "Key=Value"
         let stripped = line.trimmingCharacters(in: .whitespaces)
+        guard !stripped.isEmpty else { return (nil, "") }
 
-        if let eqIdx = stripped.firstIndex(of: "=") {
-            let key = String(stripped[stripped.startIndex..<eqIdx]).trimmingCharacters(in: .whitespaces)
-            let value = String(stripped[stripped.index(after: eqIdx)...]).trimmingCharacters(in: .whitespaces)
-            return (key, value)
+        // Extract the keyword up to the first whitespace or '='
+        var idx = stripped.startIndex
+        while idx < stripped.endIndex {
+            let ch = stripped[idx]
+            if ch == " " || ch == "\t" || ch == "=" {
+                break
+            }
+            idx = stripped.index(after: idx)
         }
 
-        // Space-separated
-        let parts = stripped.split(separator: " ", maxSplits: 1)
-        if parts.count == 2 {
-            return (String(parts[0]), String(parts[1]).trimmingCharacters(in: .whitespaces))
-        } else if parts.count == 1 {
-            return (String(parts[0]), "")
+        let key = String(stripped[stripped.startIndex..<idx])
+        guard !key.isEmpty else { return (nil, "") }
+
+        // Skip whitespace after keyword
+        while idx < stripped.endIndex && (stripped[idx] == " " || stripped[idx] == "\t") {
+            idx = stripped.index(after: idx)
         }
-        return (nil, "")
+
+        // Skip optional single '=' separator and following whitespace
+        if idx < stripped.endIndex && stripped[idx] == "=" {
+            idx = stripped.index(after: idx)
+            while idx < stripped.endIndex && (stripped[idx] == " " || stripped[idx] == "\t") {
+                idx = stripped.index(after: idx)
+            }
+        }
+
+        let value = String(stripped[idx...]).trimmingCharacters(in: .whitespaces)
+        return (key, value)
     }
 
     /// Apply a parsed directive to a host
@@ -159,10 +206,19 @@ struct SSHConfig {
     }
 
     /// Serialize hosts back to SSH config format
-    static func serialize(hosts: [SSHHost]) -> String {
+    static func serialize(hosts: [SSHHost], preamble: String = "") -> String {
         var lines: [String] = []
 
-        for (index, host) in hosts.enumerated() {
+        let trimmedPreamble = preamble.trimmingCharacters(in: .newlines)
+        if !trimmedPreamble.isEmpty {
+            lines.append(trimmedPreamble)
+            if !hosts.isEmpty {
+                lines.append("")
+            }
+        }
+
+        for (index, rawHost) in hosts.enumerated() {
+            let host = sanitizeHost(rawHost)
             if index > 0 {
                 lines.append("")
             }
@@ -181,10 +237,16 @@ struct SSHConfig {
                 }
             }
 
-            // Write comment if present
+            // Write comment if present, ensuring every non-empty line is commented
             if !host.comment.isEmpty {
                 for commentLine in host.comment.components(separatedBy: .newlines) {
-                    lines.append(commentLine)
+                    let trimmed = commentLine.trimmingCharacters(in: .whitespaces)
+                    if trimmed.isEmpty { continue }
+                    if trimmed.hasPrefix("#") {
+                        lines.append(trimmed)
+                    } else {
+                        lines.append("# \(trimmed)")
+                    }
                 }
             }
 

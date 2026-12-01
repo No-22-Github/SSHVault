@@ -8,6 +8,7 @@ enum NavSection: Hashable {
 struct ContentView: View {
     @EnvironmentObject var configService: SSHConfigService
     @ObservedObject private var tm = ThemeManager.shared
+    @ObservedObject private var lm = LanguageManager.shared
     @State private var selectedNav: NavSection = .hosts
     @State private var editingHost: SSHHost?
     @State private var showingAddHost = false
@@ -35,9 +36,15 @@ struct ContentView: View {
             }
         }
         .background(t.background)
+        .background(WindowTitlebarStyler(color: t.background))
         .preferredColorScheme(t.isDark ? .dark : .light)
         .animation(.easeInOut(duration: 0.2), value: showRightPanel)
         .animation(.easeInOut(duration: 0.2), value: editingHost?.id)
+        .onChange(of: configService.hosts) { updatedHosts in
+            if let editing = editingHost, !updatedHosts.contains(where: { $0.id == editing.id }) {
+                editingHost = nil
+            }
+        }
         .sheet(isPresented: $showingTermiusImport) { TermiusImportView() }
         .sheet(isPresented: $showingAbout) { AboutView() }
         .fileImporter(isPresented: $showingImport, allowedContentTypes: [.plainText, .data], allowsMultipleSelection: false) { handleImport($0) }
@@ -49,32 +56,34 @@ struct ContentView: View {
     private var iconRail: some View {
         VStack(spacing: 0) {
             Spacer().frame(height: 12)
-            VStack(spacing: 4) {
-                railButton(.hosts, icon: "server.rack", label: "Hosts")
-                railButton(.keys, icon: "key.fill", label: "Keys")
-                railButton(.settings, icon: "gearshape", label: "Settings")
+            AdaptiveGlassContainer(spacing: 4) {
+                VStack(spacing: 4) {
+                    railButton(.hosts, icon: "server.rack", label: L10n.t("Hosts", "主机"))
+                    railButton(.keys, icon: "key.fill", label: L10n.t("Keys", "密钥"))
+                    railButton(.settings, icon: "gearshape", label: L10n.t("Settings", "设置"))
+                }
             }
             Spacer()
             VStack(spacing: 6) {
                 Rectangle().fill(t.secondary.opacity(0.15)).frame(width: 24, height: 0.5)
                 Menu {
                     if configService.groups.isEmpty {
-                        Button { importGroupID = nil; showingImport = true } label: { Label("Import Config...", systemImage: "square.and.arrow.down") }
+                        Button { importGroupID = nil; showingImport = true } label: { Label(L10n.t("Import Config...", "导入配置..."), systemImage: "square.and.arrow.down") }
                     } else {
                         Menu {
-                            Button { importGroupID = nil; showingImport = true } label: { Text("No Group") }
+                            Button { importGroupID = nil; showingImport = true } label: { Text(L10n.t("No Group", "不分组")) }
                             Divider()
                             ForEach(configService.groups) { group in
                                 Button { importGroupID = group.id; showingImport = true } label: { Text(group.name) }
                             }
-                        } label: { Label("Import Config...", systemImage: "square.and.arrow.down") }
+                        } label: { Label(L10n.t("Import Config...", "导入配置..."), systemImage: "square.and.arrow.down") }
                     }
-                    Button { showingTermiusImport = true } label: { Label("Import from Termius...", systemImage: "link") }
-                    Button { exportDocument = SSHConfigDocument(content: configService.exportConfig()); showingExport = true } label: { Label("Export Config...", systemImage: "square.and.arrow.up") }
+                    Button { showingTermiusImport = true } label: { Label(L10n.t("Import from Termius...", "从 Termius 导入..."), systemImage: "link") }
+                    Button { exportDocument = SSHConfigDocument(content: configService.exportConfig()); showingExport = true } label: { Label(L10n.t("Export Config...", "导出配置..."), systemImage: "square.and.arrow.up") }
                     Divider()
-                    Button { configService.load() } label: { Label("Reload Config", systemImage: "arrow.clockwise") }
+                    Button { configService.load() } label: { Label(L10n.t("Reload Config", "重新加载配置"), systemImage: "arrow.clockwise") }
                     Divider()
-                    Button { showingAbout = true } label: { Label("About SSHVault", systemImage: "info.circle") }
+                    Button { showingAbout = true } label: { Label(L10n.t("About SSHVault", "关于 SSHVault"), systemImage: "info.circle") }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 17))
@@ -83,12 +92,12 @@ struct ContentView: View {
                         .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton).frame(width: 50)
-                .help("Import, export & more")
+                .help(L10n.t("Import, export & more", "导入、导出及更多"))
             }
             Spacer().frame(height: 10)
         }
         .frame(width: 58)
-        .background(t.sidebar)
+        .background(t.sidebar, ignoresSafeAreaEdges: [])
     }
 
     private func railButton(_ section: NavSection, icon: String, label: String) -> some View {
@@ -103,7 +112,16 @@ struct ContentView: View {
             }
             .foregroundColor(isActive ? t.accent : t.secondary)
             .frame(width: 50, height: 42)
-            .background(RoundedRectangle(cornerRadius: 8).fill(isActive ? t.accent.opacity(0.15) : Color.clear))
+            .background {
+                if isActive {
+                    Color.clear
+                        .glassRoundedControl(
+                            cornerRadius: 10,
+                            tint: t.accent.opacity(0.2),
+                            fallbackFill: t.accent.opacity(0.15)
+                        )
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(label).accessibilityLabel(label)
@@ -117,7 +135,10 @@ struct ContentView: View {
         case .hosts:
             SidebarView(searchText: $searchText, showingAddHost: $showingAddHost, addHostGroupID: $addHostGroupID,
                          onEdit: { showingAddHost = false; editingHost = $0 },
-                         onConnect: { TerminalService.connect(to: $0) })
+                         onConnect: { host in
+                             configService.recordHostUsed(host)
+                             TerminalService.connect(to: host)
+                         })
         case .keys: KeyManagementView(isInline: true)
         case .settings: SettingsView(isInline: true)
         }
@@ -136,6 +157,7 @@ struct ContentView: View {
                     addHostGroupID = nil
                     showingAddHost = false
                 }
+                .id(addHostGroupID)
             } else if let host = editingHost {
                 let currentGroupID = configService.groups.first { $0.hostIDs.contains(host.host) }?.id
                 HostFormView(mode: .edit(host), groups: configService.groups, initialGroupID: currentGroupID) { updatedHost, groupID in
@@ -145,6 +167,7 @@ struct ContentView: View {
                 } onCancel: {
                     editingHost = nil
                 }
+                .id(host.id)
             }
         }
         .background(t.background)
@@ -181,6 +204,37 @@ struct ContentView: View {
             }
             importGroupID = nil
         }
+    }
+}
+
+// MARK: - Window Titlebar Styler
+
+private struct WindowTitlebarStyler: NSViewRepresentable {
+    let color: Color
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            apply(to: view.window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            apply(to: nsView.window)
+        }
+    }
+
+    private func apply(to window: NSWindow?) {
+        guard let window else { return }
+        MenuBarManager.shared.registerMainWindow(window)
+        if !window.styleMask.contains(.fullSizeContentView) {
+            window.styleMask.insert(.fullSizeContentView)
+        }
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.backgroundColor = NSColor(color)
     }
 }
 

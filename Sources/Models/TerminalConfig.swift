@@ -11,9 +11,9 @@ enum TerminalApp: String, CaseIterable, Codable {
     var displayName: String {
         switch self {
         case .ghostty: return "Ghostty"
-        case .terminal: return "Terminal"
+        case .terminal: return L10n.t("Terminal", "终端")
         case .iterm2: return "iTerm2"
-        case .custom: return "Custom"
+        case .custom: return L10n.t("Custom", "自定义")
         }
     }
 
@@ -64,6 +64,16 @@ final class TerminalPreferences: ObservableObject {
     }()
 
     private init() {
+        // On first launch, default to an installed terminal instead of silently failing on Ghostty
+        if UserDefaults.standard.string(forKey: "defaultTerminal") == nil {
+            if TerminalApp.ghostty.isInstalled {
+                defaultTerminal = .ghostty
+            } else if TerminalApp.iterm2.isInstalled {
+                defaultTerminal = .iterm2
+            } else {
+                defaultTerminal = .terminal
+            }
+        }
         loadOverrides()
     }
 

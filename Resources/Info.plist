@@ -26,5 +26,7 @@
     <true/>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.developer-tools</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>SSHVault needs Automation access to open SSH sessions in Ghostty, Terminal, or iTerm2.</string>
 </dict>
 </plist>

@@ -60,10 +60,10 @@ func createIcon(size: Int, outputPath: String) {
     ctx.setLineJoin(.round)
     let lw = max(s * 0.06, 1.0)
 
-    // Chevron ">"
+    // Chevron ">" (optically centered as a group with cursor + key)
     ctx.setLineWidth(lw)
     ctx.setStrokeColor(red: 0.34, green: 0.80, blue: 0.54, alpha: 1.0)
-    let cx = s * 0.28, cy = s * 0.52
+    let cx = s * 0.202, cy = s * 0.50
     let arm = s * 0.12
     ctx.beginPath()
     ctx.move(to: CGPoint(x: cx, y: cy + arm))
@@ -72,19 +72,19 @@ func createIcon(size: Int, outputPath: String) {
     ctx.strokePath()
 
     // Underscore cursor
-    ctx.setStrokeColor(red: 0.90, green: 0.90, blue: 0.95, alpha: 0.9)
-    let ux = s * 0.48
+    ctx.setStrokeColor(red: 0.86, green: 0.86, blue: 0.91, alpha: 1.0)
+    let ux = s * 0.402
     let uy = cy - arm
     ctx.beginPath()
     ctx.move(to: CGPoint(x: ux, y: uy))
     ctx.addLine(to: CGPoint(x: ux + s * 0.14, y: uy))
     ctx.strokePath()
 
-    // Key ring (circle)
-    ctx.setStrokeColor(red: 0.55, green: 0.70, blue: 1.0, alpha: 0.85)
+    // Key (single opaque color to avoid alpha overlap seams)
+    ctx.setStrokeColor(red: 0.49, green: 0.62, blue: 0.88, alpha: 1.0)
     ctx.setLineWidth(lw * 0.85)
     let kr = s * 0.07
-    let kcx = s * 0.68, kcy = s * 0.55
+    let kcx = s * 0.602, kcy = s * 0.53
     ctx.beginPath()
     ctx.addArc(center: CGPoint(x: kcx, y: kcy), radius: kr, startAngle: 0, endAngle: .pi * 2, clockwise: false)
     ctx.strokePath()

@@ -5,7 +5,9 @@ struct SettingsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var tm = ThemeManager.shared
+    @ObservedObject private var lm = LanguageManager.shared
     @ObservedObject private var prefs = TerminalPreferences.shared
+    @ObservedObject private var menuBar = MenuBarManager.shared
 
     private var t: AppTheme { tm.current }
 
@@ -14,12 +16,12 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Settings")
+                Text(L10n.t("Settings", "设置"))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(t.foreground)
                 Spacer()
                 if !isInline {
-                    Button("Done") { dismiss() }
+                    Button(L10n.t("Done", "完成")) { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 }
             }
@@ -51,7 +53,7 @@ struct SettingsView: View {
 
     private var themeSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("THEME")
+            sectionHeader(L10n.t("THEME", "主题"))
 
             LazyVGrid(columns: themeColumns, spacing: 6) {
                 ForEach(AppTheme.all) { theme in
@@ -104,13 +106,60 @@ struct SettingsView: View {
 
     private var displaySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("DISPLAY")
+            sectionHeader(L10n.t("DISPLAY", "显示与语言"))
 
-            VStack(spacing: 8) {
-                Toggle("Mask IP / hostname on host tiles", isOn: $prefs.maskHostIP)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(L10n.t("Language", "界面语言"))
+                        .font(.system(size: 12))
+                        .foregroundColor(t.secondary)
+                        .frame(width: 100, alignment: .trailing)
+                    Picker("", selection: $lm.language) {
+                        ForEach(AppLanguage.allCases, id: \.self) { lang in
+                            Text(lang.pickerLabel).tag(lang)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
+                }
+
+                Toggle(L10n.t("Mask IP / hostname on host tiles", "在主机卡片上隐藏 IP / 主机名"), isOn: $prefs.maskHostIP)
                     .font(.system(size: 12))
                     .foregroundColor(t.foreground)
                     .toggleStyle(.switch)
+
+                Toggle(L10n.t("Show icon in Dock", "在 Dock 栏显示图标"), isOn: $menuBar.showInDock)
+                    .font(.system(size: 12))
+                    .foregroundColor(t.foreground)
+                    .toggleStyle(.switch)
+
+                Toggle(L10n.t("Launch at login", "开机自启动"), isOn: $menuBar.launchAtLogin)
+                    .font(.system(size: 12))
+                    .foregroundColor(t.foreground)
+                    .toggleStyle(.switch)
+
+                Toggle(L10n.t("Hide window on auto-launch", "自启动时不显示主窗口"), isOn: $menuBar.hideWindowOnAutoLaunch)
+                    .font(.system(size: 12))
+                    .foregroundColor(menuBar.launchAtLogin ? t.foreground : t.secondary)
+                    .toggleStyle(.switch)
+                    .padding(.leading, 18)
+                    .disabled(!menuBar.launchAtLogin)
+
+                if let err = menuBar.launchAtLoginError {
+                    Text(err)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(t.red)
+                }
+
+                Text(L10n.t(
+                    "When Dock icon is off, closing the window keeps SSHVault running in the top menu bar (click to quick connect or open window).",
+                    "关闭 Dock 图标后，关闭主窗口时 SSHVault 仅保留在顶部菜单栏运行（左键或右键均可快速连接或打开主窗口）。"
+                ))
+                .font(.system(size: 10.5))
+                .foregroundColor(t.secondary)
+            }
+            .onAppear {
+                menuBar.refreshLaunchAtLoginStatus()
             }
             .padding(12)
             .background(RoundedRectangle(cornerRadius: 9).fill(t.surface.opacity(0.6)))
@@ -122,11 +171,11 @@ struct SettingsView: View {
 
     private var terminalSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("DEFAULT TERMINAL")
+            sectionHeader(L10n.t("DEFAULT TERMINAL", "默认终端"))
 
             VStack(spacing: 8) {
                 HStack {
-                    Text("Terminal App")
+                    Text(L10n.t("Terminal App", "终端应用"))
                         .font(.system(size: 12))
                         .foregroundColor(t.secondary)
                         .frame(width: 100, alignment: .trailing)
@@ -141,14 +190,14 @@ struct SettingsView: View {
 
                 if prefs.defaultTerminal == .custom {
                     HStack {
-                        Text("App Path")
+                        Text(L10n.t("App Path", "应用路径"))
                             .font(.system(size: 12))
                             .foregroundColor(t.secondary)
                             .frame(width: 100, alignment: .trailing)
                         TextField("/Applications/MyTerm.app", text: $prefs.customTerminalPath)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12))
-                        Button("Browse...") { browseForApp() }
+                        Button(L10n.t("Browse...", "浏览...")) { browseForApp() }
                             .font(.system(size: 12))
                     }
                 }
@@ -163,7 +212,7 @@ struct SettingsView: View {
 
     private var availabilitySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("AVAILABILITY")
+            sectionHeader(L10n.t("AVAILABILITY", "终端检测"))
 
             VStack(spacing: 6) {
                 ForEach(TerminalApp.allCases.filter { $0 != .custom }, id: \.self) { app in
@@ -176,7 +225,7 @@ struct SettingsView: View {
                             .foregroundColor(app.isInstalled ? t.foreground : t.secondary)
                         Spacer()
                         if app.isInstalled {
-                            Text("Installed")
+                            Text(L10n.t("Installed", "已安装"))
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundColor(t.green.opacity(0.7))
                         }

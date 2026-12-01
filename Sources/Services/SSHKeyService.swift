@@ -81,8 +81,8 @@ final class SSHKeyService {
         process.standardError = Pipe()
 
         if let _ = try? process.run() {
-            process.waitUntilExit()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
             if let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
                !output.isEmpty {
                 // Output format: "256 SHA256:xxx comment (ED25519)"
@@ -91,8 +91,12 @@ final class SSHKeyService {
                     fingerprint = parts[1]
                 }
                 // Key type is in parentheses at the end
-                if let typeMatch = output.components(separatedBy: "(").last?.dropLast() {
-                    keyType = String(typeMatch)
+                if output.hasSuffix(")"), let openIdx = output.lastIndex(of: "(") {
+                    let typeStart = output.index(after: openIdx)
+                    let typeEnd = output.index(before: output.endIndex)
+                    if typeStart < typeEnd {
+                        keyType = String(output[typeStart..<typeEnd])
+                    }
                 }
                 // Comment is between fingerprint and type
                 if parts.count >= 3 {
@@ -140,14 +144,18 @@ final class SSHKeyService {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-keygen")
-        process.arguments = [
-            "-t", type,
+        var args = ["-t", type]
+        if type == "rsa" {
+            args.append(contentsOf: ["-b", "4096"])
+        }
+        args.append(contentsOf: [
             "-f", keyPath,
             "-N", passphrase,
-            "-C", comment.isEmpty ? name : comment
-        ]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
+            "-C", comment.isEmpty ? safeName : comment
+        ])
+        process.arguments = args
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()
@@ -188,9 +196,9 @@ final class SSHKeyService {
 
         do {
             try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             guard process.terminationStatus == 0 else { return [] }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             guard let output = String(data: data, encoding: .utf8) else { return [] }
             // Each line: "256 SHA256:xxx comment (ED25519)"
             var fingerprints = Set<String>()
@@ -208,7 +216,7 @@ final class SSHKeyService {
 
     /// Path to the askpass helper script used for passphrase prompts
     private lazy var askPassScriptPath: String = {
-        let path = NSTemporaryDirectory() + "sshvault-askpass.sh"
+        let path = HostGroup.supportDir.appendingPathComponent("sshvault-askpass.sh").path
         let script = """
         #!/bin/bash
         exec osascript - "$1" <<'APPLESCRIPT'
@@ -220,7 +228,7 @@ final class SSHKeyService {
         APPLESCRIPT
         """
         try? script.write(toFile: path, atomically: true, encoding: .utf8)
-        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
         return path
     }()
 
@@ -237,8 +245,8 @@ final class SSHKeyService {
         process.environment = env
 
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()
@@ -254,8 +262,8 @@ final class SSHKeyService {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-add")
         process.arguments = ["-d", keyPath]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()
@@ -271,8 +279,8 @@ final class SSHKeyService {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-add")
         process.arguments = ["-D"]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
 
         do {
             try process.run()

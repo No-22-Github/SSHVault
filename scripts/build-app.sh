@@ -15,8 +15,13 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
-# Copy binary
+# Copy binary and stamp current macOS SDK version so macOS 26+ enables native Liquid Glass controls
 cp "$PROJECT_DIR/.build/release/SSHVault" "$APP_DIR/Contents/MacOS/SSHVault"
+SDK_VERSION=$(xcrun --show-sdk-version 2>/dev/null || true)
+if [ -n "$SDK_VERSION" ] && command -v vtool >/dev/null 2>&1; then
+    echo "==> Stamping LC_BUILD_VERSION sdk=$SDK_VERSION (minos=13.0)..."
+    vtool -set-build-version macos 13.0 "$SDK_VERSION" -replace -output "$APP_DIR/Contents/MacOS/SSHVault" "$APP_DIR/Contents/MacOS/SSHVault"
+fi
 
 # Copy Info.plist
 cp "$PROJECT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
@@ -25,8 +30,29 @@ echo "==> Generating app icon..."
 bash "$SCRIPT_DIR/gen-icon.sh"
 cp "$PROJECT_DIR/build/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
-echo "==> Code signing (ad-hoc)..."
-codesign --force --deep --sign - "$APP_DIR"
+# Auto-detect local code signing identity so macOS TCC permissions persist across rebuilds
+SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+if [ -z "$SIGN_IDENTITY" ]; then
+    SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/^[[:space:]]*1) \([0-9A-F]\{40\}\).*/\1/p' | head -n 1 || true)
+fi
+
+if [ -n "$SIGN_IDENTITY" ]; then
+    echo "==> Code signing with identity: $SIGN_IDENTITY"
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_DIR"
+else
+    echo "==> Code signing (ad-hoc, no local certificate found)..."
+    codesign --force --deep --sign - "$APP_DIR"
+fi
+
+if [ "${1:-}" = "--no-dmg" ]; then
+    echo ""
+    echo "================================================"
+    echo "  SSHVault.app built successfully! (--no-dmg)"
+    echo "  App: $APP_DIR"
+    echo "  To launch: open $APP_DIR"
+    echo "================================================"
+    exit 0
+fi
 
 # Extract version from Info.plist for DMG filename
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP_DIR/Contents/Info.plist")

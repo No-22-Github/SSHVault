@@ -23,8 +23,24 @@ struct TerminalService {
         return path
     }
 
+    /// Resolve the effective target hostname for ssh/sftp commands
+    private static func resolvedTarget(for host: SSHHost) -> String? {
+        guard !host.isWildcard else { return nil }
+        let effectiveHost = host.hostName.isEmpty ? host.host : host.hostName
+        guard !effectiveHost.isEmpty else { return nil }
+        if !host.user.isEmpty {
+            return "\(host.user)@\(effectiveHost)"
+        }
+        return effectiveHost
+    }
+
     /// Launch an SSH connection using the resolved terminal for this host
     static func connect(to host: SSHHost) {
+        guard let target = resolvedTarget(for: host) else {
+            logger.warning("Cannot connect to host without a valid target: \(host.displayName, privacy: .private)")
+            return
+        }
+
         var cmd = "ssh"
         if !host.identityFile.isEmpty {
             cmd += " -i \(shellEscape(expandTilde(host.identityFile)))"
@@ -38,16 +54,10 @@ struct TerminalService {
         if !host.proxyJump.isEmpty {
             cmd += " -J \(shellEscape(host.proxyJump))"
         }
-        let target: String
-        if !host.user.isEmpty {
-            target = "\(host.user)@\(host.hostName)"
-        } else {
-            target = host.hostName
-        }
         cmd += " \(shellEscape(target))"
 
         if host.sshInitPath && !host.sftpPath.isEmpty {
-            cmd += " -t \(shellEscape("cd \(host.sftpPath) && exec $SHELL -l"))"
+            cmd += " -t \(shellEscape("cd \(shellEscape(host.sftpPath)) && exec $SHELL -l"))"
         }
 
         let terminal = prefs.resolvedTerminal(for: host.host)
@@ -59,9 +69,15 @@ struct TerminalService {
     /// Uses the SSH config alias so apps like Transmit can match it against
     /// ~/.ssh/config and inherit identity files, proxy settings, etc.
     static func openSFTP(to host: SSHHost) {
-        let path = host.sftpPath.isEmpty ? "" : "/\(host.sftpPath)"
-        guard let url = URL(string: "sftp://\(host.host)\(path)") else {
-            logger.warning("Failed to build SFTP URL for \(host.displayName)")
+        guard !host.isWildcard, !host.host.isEmpty else { return }
+        var components = URLComponents()
+        components.scheme = "sftp"
+        components.host = host.host
+        if !host.sftpPath.isEmpty {
+            components.path = host.sftpPath.hasPrefix("/") ? host.sftpPath : "/\(host.sftpPath)"
+        }
+        guard let url = components.url else {
+            logger.warning("Failed to build SFTP URL for \(host.displayName, privacy: .private)")
             return
         }
         NSWorkspace.shared.open(url)
@@ -69,6 +85,8 @@ struct TerminalService {
 
     /// Launch an interactive SFTP session to the host
     static func sftpBrowse(to host: SSHHost) {
+        guard let target = resolvedTarget(for: host) else { return }
+
         var cmd = "sftp"
         if !host.identityFile.isEmpty {
             cmd += " -i \(shellEscape(expandTilde(host.identityFile)))"
@@ -79,12 +97,6 @@ struct TerminalService {
         if !host.proxyJump.isEmpty {
             cmd += " -J \(shellEscape(host.proxyJump))"
         }
-        let target: String
-        if !host.user.isEmpty {
-            target = "\(host.user)@\(host.hostName)"
-        } else {
-            target = host.hostName
-        }
         cmd += " \(shellEscape(target))"
 
         let terminal = prefs.resolvedTerminal(for: host.host)
@@ -94,17 +106,13 @@ struct TerminalService {
 
     /// Run ssh-copy-id to push a public key to the host
     static func copyKeyToHost(_ host: SSHHost, keyPath: String) {
+        guard let target = resolvedTarget(for: host) else { return }
+
         let fullPath = expandTilde(keyPath)
         var cmd = "ssh-copy-id"
         cmd += " -i \(shellEscape(fullPath))"
         if let port = host.port, port != Self.defaultSSHPort {
             cmd += " -p \(port)"
-        }
-        let target: String
-        if !host.user.isEmpty {
-            target = "\(host.user)@\(host.hostName)"
-        } else {
-            target = host.hostName
         }
         cmd += " \(shellEscape(target))"
 
@@ -117,37 +125,88 @@ struct TerminalService {
     private static func launchTerminal(shellCommand: String, using terminal: TerminalApp, customAppPath: String = "") {
         switch terminal {
         case .ghostty:
-            // Set TERM=xterm-256color so remote servers don't need the xterm-ghostty terminfo
-            launchDirectBinary(
-                binPath: TerminalApp.ghostty.appPath + "/Contents/MacOS/ghostty",
-                shellCommand: "TERM=xterm-256color " + shellCommand
-            )
+            let binPath = TerminalApp.ghostty.appPath + "/Contents/MacOS/ghostty"
+            guard FileManager.default.fileExists(atPath: binPath) else {
+                logger.warning("Ghostty not installed; falling back to Terminal.app")
+                launchTerminal(shellCommand: shellCommand, using: .terminal)
+                return
+            }
+            launchGhostty(shellCommand: shellCommand, fallbackBinPath: binPath)
         case .terminal:
             launchViaAppleScript(
-                script: "tell application \"Terminal\" to do script \"\(escapeAppleScript(shellCommand))\"",
+                script: "tell application \"Terminal\"\nactivate\ndo script \"\(escapeAppleScript(shellCommand))\"\nend tell",
                 appName: "Terminal"
             )
         case .iterm2:
+            guard TerminalApp.iterm2.isInstalled else {
+                logger.warning("iTerm2 not installed; falling back to Terminal.app")
+                launchTerminal(shellCommand: shellCommand, using: .terminal)
+                return
+            }
             launchViaAppleScript(
-                script: "tell application \"iTerm2\" to create window with default profile command \"\(escapeAppleScript(shellCommand))\"",
+                script: "tell application \"iTerm2\"\nactivate\ncreate window with default profile command \"\(escapeAppleScript(shellCommand))\"\nend tell",
                 appName: "iTerm2"
             )
         case .custom:
-            guard !customAppPath.isEmpty else {
-                logger.warning("Custom terminal path not configured")
-                return
-            }
-            guard customAppPath.hasSuffix(".app") else {
-                logger.warning("Custom terminal path must end with .app")
+            guard !customAppPath.isEmpty, customAppPath.hasSuffix(".app") else {
+                logger.warning("Custom terminal path invalid; falling back to Terminal.app")
+                launchTerminal(shellCommand: shellCommand, using: .terminal)
                 return
             }
             let appName = URL(fileURLWithPath: customAppPath).deletingPathExtension().lastPathComponent
             let binPath = customAppPath + "/Contents/MacOS/\(appName)"
             guard FileManager.default.fileExists(atPath: binPath) else {
-                logger.warning("Custom terminal binary not found at expected path")
+                logger.warning("Custom terminal binary not found; falling back to Terminal.app")
+                launchTerminal(shellCommand: shellCommand, using: .terminal)
                 return
             }
             launchDirectBinary(binPath: binPath, shellCommand: shellCommand)
+        }
+    }
+
+    /// Launch a command in Ghostty: opens a new tab in the existing front window via AppleScript
+    /// (Ghostty 1.3+), falling back to direct binary launch if AppleScript is unavailable.
+    private static func launchGhostty(shellCommand: String, fallbackBinPath: String) {
+        let wrappedCommand = "/bin/sh -c \(shellEscape(shellCommand))"
+        let escapedCmd = escapeAppleScript(wrappedCommand)
+        let script = """
+        tell application "Ghostty"
+            activate
+            set cfg to new surface configuration
+            set command of cfg to "\(escapedCmd)"
+            set environment variables of cfg to {"TERM=xterm-256color"}
+            if (count of windows) > 0 then
+                new tab in front window with configuration cfg
+            else
+                new window with configuration cfg
+            end if
+        end tell
+        """
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", script]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+
+            do {
+                try process.run()
+                process.waitUntilExit()
+                if process.terminationStatus != 0 {
+                    logger.warning("Ghostty AppleScript failed (status \(process.terminationStatus)); falling back to direct binary")
+                    launchDirectBinary(
+                        binPath: fallbackBinPath,
+                        shellCommand: "TERM=xterm-256color " + shellCommand
+                    )
+                }
+            } catch {
+                logger.error("Failed to run Ghostty AppleScript: \(error.localizedDescription, privacy: .public)")
+                launchDirectBinary(
+                    binPath: fallbackBinPath,
+                    shellCommand: "TERM=xterm-256color " + shellCommand
+                )
+            }
         }
     }
 

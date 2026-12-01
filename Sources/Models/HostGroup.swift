@@ -7,11 +7,34 @@ struct HostGroup: Identifiable, Codable, Hashable {
     let id: UUID
     var name: String
     var hostIDs: [String] // host aliases belonging to this group
+    var isCollapsed: Bool
+    var isHiddenGroup: Bool
 
-    init(id: UUID = UUID(), name: String = "", hostIDs: [String] = []) {
+    init(
+        id: UUID = UUID(),
+        name: String = "",
+        hostIDs: [String] = [],
+        isCollapsed: Bool = false,
+        isHiddenGroup: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.hostIDs = hostIDs
+        self.isCollapsed = isCollapsed
+        self.isHiddenGroup = isHiddenGroup
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, hostIDs, isCollapsed, isHiddenGroup
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        hostIDs = try container.decode([String].self, forKey: .hostIDs)
+        isCollapsed = try container.decodeIfPresent(Bool.self, forKey: .isCollapsed) ?? false
+        isHiddenGroup = try container.decodeIfPresent(Bool.self, forKey: .isHiddenGroup) ?? false
     }
 
     static let supportDir: URL = {

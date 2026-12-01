@@ -6,6 +6,7 @@ struct HostRowView: View {
     var onConnect: (() -> Void)?
 
     @ObservedObject private var tm = ThemeManager.shared
+    @ObservedObject private var lm = LanguageManager.shared
     @ObservedObject private var prefs = TerminalPreferences.shared
     @State private var isHovered = false
     private var t: AppTheme { tm.current }
@@ -40,25 +41,30 @@ struct HostRowView: View {
             }
 
             Spacer(minLength: 0)
-
-            if isHovered, let onEdit {
-                Button(action: onEdit) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(t.accent.opacity(0.2))
-                            .frame(width: 26, height: 26)
-                        Image(systemName: "pencil")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(t.accent)
-                    }
-                }
-                .buttonStyle(.plain)
-                .transition(.scale(scale: 0.85).combined(with: .opacity))
-                .help("Edit host")
-            }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 10)
+        .overlay(alignment: .trailing) {
+            if let onEdit {
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(t.accent)
+                        .frame(width: 26, height: 26)
+                        .glassCircleControl(
+                            tint: t.accent.opacity(0.22),
+                            fallbackFill: t.surface,
+                            fallbackStroke: t.accent.opacity(0.3),
+                            fallbackRadius: 6
+                        )
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 9)
+                .opacity(isHovered ? 1 : 0)
+                .allowsHitTesting(isHovered)
+                .help(L10n.t("Edit host", "编辑主机"))
+            }
+        }
         .background(
             RoundedRectangle(cornerRadius: 9)
                 .fill(isHovered
@@ -75,16 +81,13 @@ struct HostRowView: View {
                 )
         )
         .contentShape(Rectangle())
-        .simultaneousGesture(
-            TapGesture(count: 2).onEnded {
-                onConnect?()
-            }
-        )
-        .onHover { hovering in
-            withAnimation(.easeInOut(duration: 0.15)) {
-                isHovered = hovering
-            }
+        .onTapGesture(count: 2) {
+            onConnect?()
         }
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .animation(.easeOut(duration: 0.1), value: isHovered)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("SSH Host \(host.displayName)")
         .accessibilityHint("Double click to connect")

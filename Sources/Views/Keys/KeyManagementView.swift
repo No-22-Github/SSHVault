@@ -5,6 +5,7 @@ struct KeyManagementView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var tm = ThemeManager.shared
+    @ObservedObject private var lm = LanguageManager.shared
     @State private var keys: [SSHKeyInfo] = []
     @State private var showingGenerate = false
     @State private var newKeyName = ""
@@ -21,14 +22,14 @@ struct KeyManagementView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("SSH Keys")
+                Text(L10n.t("SSH Keys", "SSH 密钥"))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(t.foreground)
                 Spacer()
                 Button { showingGenerate = true } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                        Text("Generate").font(.system(size: 12, weight: .medium))
+                        Text(L10n.t("Generate", "生成密钥")).font(.system(size: 12, weight: .medium))
                     }
                     .foregroundColor(t.green)
                     .padding(.horizontal, 10).padding(.vertical, 5)
@@ -36,7 +37,7 @@ struct KeyManagementView: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(t.green.opacity(0.25), lineWidth: 0.5))
                 }.buttonStyle(.plain)
                 if !isInline {
-                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(L10n.t("Done", "完成")) { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -47,21 +48,25 @@ struct KeyManagementView: View {
                 Circle()
                     .fill(agentRunning ? t.green : t.secondary.opacity(0.4))
                     .frame(width: 7, height: 7)
-                Text(agentRunning ? "ssh-agent running" : "ssh-agent not detected")
+                Text(agentRunning ? L10n.t("ssh-agent running", "ssh-agent 运行中") : L10n.t("ssh-agent not detected", "未检测到 ssh-agent"))
                     .font(.system(size: 10.5))
                     .foregroundColor(agentRunning ? t.green : t.secondary)
                 Spacer()
                 if agentRunning {
                     let loadedCount = keys.filter(\.isLoadedInAgent).count
-                    Text("\(loadedCount) loaded")
+                    Text(lm.isChinese ? "已加载 \(loadedCount) 个" : "\(loadedCount) loaded")
                         .font(.system(size: 10.5))
                         .foregroundColor(t.secondary.opacity(0.7))
                     if loadedCount > 0 {
                         Button {
-                            _ = keyService.removeAllKeysFromAgent()
-                            refreshKeys()
+                            Task {
+                                await Task.detached(priority: .userInitiated) {
+                                    _ = SSHKeyService.shared.removeAllKeysFromAgent()
+                                }.value
+                                await refreshKeys()
+                            }
                         } label: {
-                            Text("Remove All")
+                            Text(L10n.t("Remove All", "全部移除"))
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundColor(t.pink)
                                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -90,19 +95,19 @@ struct KeyManagementView: View {
                 Spacer()
                 if agentRunning {
                     let agentCount = keys.filter(\.isLoadedInAgent).count
-                    Text("\(agentCount) in agent /")
+                    Text(lm.isChinese ? "\(agentCount) 个在 agent /" : "\(agentCount) in agent /")
                         .font(.system(size: 10.5)).foregroundColor(t.secondary.opacity(0.7))
                 }
-                Text("\(keys.count) key\(keys.count == 1 ? "" : "s")")
+                Text(lm.isChinese ? "共 \(keys.count) 个密钥" : "\(keys.count) key\(keys.count == 1 ? "" : "s")")
                     .font(.system(size: 10.5)).foregroundColor(t.secondary.opacity(0.7))
             }.padding(.horizontal, 16).padding(.vertical, 6)
         }
         .background(t.background)
-        .task { refreshKeys() }
+        .task { await refreshKeys() }
         .sheet(isPresented: $showingGenerate) { generateKeySheet }
-        .alert("Key Generated", isPresented: .init(
+        .alert(L10n.t("Key Generated", "密钥生成结果"), isPresented: .init(
             get: { generationResult != nil }, set: { if !$0 { generationResult = nil } }
-        )) { Button("OK") { generationResult = nil } } message: { Text(generationResult ?? "") }
+        )) { Button(L10n.t("OK", "好")) { generationResult = nil } } message: { Text(generationResult ?? "") }
     }
 
     // MARK: - Empty State
@@ -114,12 +119,12 @@ struct KeyManagementView: View {
                 RoundedRectangle(cornerRadius: 16).fill(t.accent.opacity(0.08)).frame(width: 64, height: 64)
                 Image(systemName: "key.fill").font(.system(size: 28)).foregroundColor(t.accent.opacity(0.5))
             }
-            Text("No SSH keys found").font(.system(size: 15, weight: .semibold)).foregroundColor(t.foreground.opacity(0.7))
-            Text("Keys in ~/.ssh/ will appear here").font(.system(size: 12)).foregroundColor(t.secondary)
+            Text(L10n.t("No SSH keys found", "未找到 SSH 密钥")).font(.system(size: 15, weight: .semibold)).foregroundColor(t.foreground.opacity(0.7))
+            Text(L10n.t("Keys in ~/.ssh/ will appear here", "~/.ssh/ 目录下的密钥会显示在这里")).font(.system(size: 12)).foregroundColor(t.secondary)
             Button { showingGenerate = true } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                    Text("Generate New Key").font(.system(size: 12.5, weight: .medium))
+                    Text(L10n.t("Generate New Key", "生成新密钥")).font(.system(size: 12.5, weight: .medium))
                 }
                 .foregroundColor(t.green)
                 .padding(.horizontal, 14).padding(.vertical, 7)
@@ -154,28 +159,38 @@ struct KeyManagementView: View {
                     .overlay(Capsule().strokeBorder(t.cyan.opacity(0.2), lineWidth: 0.5))
                 if agentRunning {
                     if key.isLoadedInAgent {
-                        Text("In Agent")
+                        Text(L10n.t("In Agent", "已加载"))
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                             .foregroundColor(t.green)
                             .padding(.horizontal, 7).padding(.vertical, 3)
                             .background(Capsule().fill(t.green.opacity(0.1)))
                             .overlay(Capsule().strokeBorder(t.green.opacity(0.2), lineWidth: 0.5))
                         Button {
-                            _ = keyService.removeKeyFromAgent(keyPath: key.privateKeyPath)
-                            refreshKeys()
+                            let path = key.privateKeyPath
+                            Task {
+                                await Task.detached(priority: .userInitiated) {
+                                    _ = SSHKeyService.shared.removeKeyFromAgent(keyPath: path)
+                                }.value
+                                await refreshKeys()
+                            }
                         } label: {
                             Image(systemName: "minus.circle.fill")
                                 .font(.system(size: 14))
                                 .foregroundColor(t.pink.opacity(0.7))
-                        }.buttonStyle(.plain).help("Remove from agent")
+                        }.buttonStyle(.plain).help(L10n.t("Remove from agent", "从 agent 移除"))
                     } else {
                         Button {
-                            _ = keyService.addKeyToAgent(keyPath: key.privateKeyPath)
-                            refreshKeys()
+                            let path = key.privateKeyPath
+                            Task {
+                                await Task.detached(priority: .userInitiated) {
+                                    _ = SSHKeyService.shared.addKeyToAgent(keyPath: path)
+                                }.value
+                                await refreshKeys()
+                            }
                         } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: "plus.circle").font(.system(size: 10))
-                                Text("Add to Agent").font(.system(size: 10, weight: .medium))
+                                Text(L10n.t("Add to Agent", "加入 Agent")).font(.system(size: 10, weight: .medium))
                             }
                             .foregroundColor(t.orange)
                             .padding(.horizontal, 7).padding(.vertical, 3)
@@ -192,7 +207,7 @@ struct KeyManagementView: View {
                     } label: {
                         HStack(spacing: 3) {
                             Image(systemName: copiedKeyID == key.id ? "checkmark" : "doc.on.doc").font(.system(size: 10))
-                            Text(copiedKeyID == key.id ? "Copied!" : "Copy Pub").font(.system(size: 10.5, weight: .medium))
+                            Text(copiedKeyID == key.id ? L10n.t("Copied!", "已复制！") : L10n.t("Copy Pub", "复制公钥")).font(.system(size: 10.5, weight: .medium))
                         }
                         .foregroundColor(copiedKeyID == key.id ? t.green : t.accent)
                         .padding(.horizontal, 8).padding(.vertical, 4)
@@ -223,23 +238,23 @@ struct KeyManagementView: View {
 
     var generateKeySheet: some View {
         VStack(spacing: 0) {
-            HStack { Text("Generate SSH Key").font(.headline); Spacer() }.padding()
+            HStack { Text(L10n.t("Generate SSH Key", "生成 SSH 密钥")).font(.headline); Spacer() }.padding()
             Divider()
             Form {
-                TextField("Key Name", text: $newKeyName).help("Filename for the key (e.g., id_ed25519_work)")
-                Picker("Key Type", selection: $newKeyType) {
-                    Text("Ed25519 (Recommended)").tag("ed25519")
-                    Text("RSA (4096-bit)").tag("rsa")
+                TextField(L10n.t("Key Name", "密钥文件名"), text: $newKeyName).help(L10n.t("Filename for the key (e.g., id_ed25519_work)", "密钥文件名（例如：id_ed25519_work）"))
+                Picker(L10n.t("Key Type", "密钥类型"), selection: $newKeyType) {
+                    Text(L10n.t("Ed25519 (Recommended)", "Ed25519（推荐）")).tag("ed25519")
+                    Text(L10n.t("RSA (4096-bit)", "RSA（4096 位）")).tag("rsa")
                     Text("ECDSA").tag("ecdsa")
                 }
-                TextField("Comment", text: $newKeyComment).help("Optional label for the key")
-                SecureField("Passphrase", text: $newKeyPassphrase).help("Leave empty for no passphrase")
+                TextField(L10n.t("Comment", "备注"), text: $newKeyComment).help(L10n.t("Optional label for the key", "可选备注"))
+                SecureField(L10n.t("Passphrase", "密钥密码"), text: $newKeyPassphrase).help(L10n.t("Leave empty for no passphrase", "留空表示无密码"))
             }.formStyle(.grouped)
             Divider()
             HStack {
                 Spacer()
-                Button("Cancel") { showingGenerate = false }.keyboardShortcut(.cancelAction)
-                Button("Generate") { generateKey() }.keyboardShortcut(.defaultAction)
+                Button(L10n.t("Cancel", "取消")) { showingGenerate = false }.keyboardShortcut(.cancelAction)
+                Button(L10n.t("Generate", "生成")) { generateKey() }.keyboardShortcut(.defaultAction)
                     .disabled(!isValidKeyName(newKeyName))
             }.padding()
         }.frame(width: 400, height: 320)
@@ -247,13 +262,21 @@ struct KeyManagementView: View {
 
     private func generateKey() {
         let name = newKeyName.trimmingCharacters(in: .whitespaces)
-        let success = keyService.generateKey(name: name, type: newKeyType, comment: newKeyComment, passphrase: newKeyPassphrase)
-        generationResult = success
-            ? "Key \"\(name)\" generated successfully."
-            : "Failed to generate key. A key with this name may already exist."
+        let type = newKeyType
+        let comment = newKeyComment
+        let passphrase = newKeyPassphrase
         newKeyName = ""; newKeyComment = ""; newKeyPassphrase = ""
         showingGenerate = false
-        refreshKeys()
+
+        Task {
+            let success = await Task.detached(priority: .userInitiated) {
+                SSHKeyService.shared.generateKey(name: name, type: type, comment: comment, passphrase: passphrase)
+            }.value
+            generationResult = success
+                ? (lm.isChinese ? "密钥「\(name)」已成功生成。" : "Key \"\(name)\" generated successfully.")
+                : (lm.isChinese ? "生成密钥失败，可能已存在同名密钥。" : "Failed to generate key. A key with this name may already exist.")
+            await refreshKeys()
+        }
     }
 
     private func isValidKeyName(_ name: String) -> Bool {
@@ -265,8 +288,11 @@ struct KeyManagementView: View {
             && trimmed.unicodeScalars.allSatisfy({ allowed.contains($0) })
     }
 
-    private func refreshKeys() {
-        agentRunning = keyService.isAgentRunning()
-        keys = keyService.listKeys()
+    private func refreshKeys() async {
+        let result = await Task.detached(priority: .userInitiated) {
+            (SSHKeyService.shared.isAgentRunning(), SSHKeyService.shared.listKeys())
+        }.value
+        agentRunning = result.0
+        keys = result.1
     }
 }

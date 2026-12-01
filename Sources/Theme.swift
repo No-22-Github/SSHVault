@@ -52,7 +52,7 @@ extension AppTheme {
         .luxury, .draculaDaisy, .business, .night, .coffee,
         .dim, .sunset, .abyss,
         // Light — classic
-        .githubLight, .solarizedLight, .catppuccinLatte,
+        .githubLight, .solarizedLight, .catppuccinLatte, .retro9009,
         // Light — daisyUI
         .light, .cupcake, .bumblebee, .emerald, .corporate,
         .retro, .cyberpunk, .valentine, .garden, .lofi,
@@ -318,6 +318,22 @@ extension AppTheme {
         pink:       Color(hex: 0xEA76CB),
         red:        Color(hex: 0xD20F39),
         yellow:     Color(hex: 0xDF8E1D)
+    )
+
+    static let retro9009 = AppTheme(
+        id: "9009", name: "9009", isDark: false,
+        background: Color(hex: 0xEBE7DD),
+        sidebar:    Color(hex: 0xE0DBD0),
+        surface:    Color(hex: 0xD5CFC2),
+        foreground: Color(hex: 0x3A3835),
+        secondary:  Color(hex: 0x78736A),
+        accent:     Color(hex: 0x6B9670),
+        cyan:       Color(hex: 0xCF7B74),
+        green:      Color(hex: 0x7BA37F),
+        orange:     Color(hex: 0xC48758),
+        pink:       Color(hex: 0xC97A73),
+        red:        Color(hex: 0xC76862),
+        yellow:     Color(hex: 0xB5995A)
     )
 
     // ── daisyUI Themes ──

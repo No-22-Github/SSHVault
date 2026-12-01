@@ -3,7 +3,7 @@ import AppKit
 
 @main
 struct SSHVaultApp: App {
-    @StateObject private var configService = SSHConfigService()
+    @StateObject private var configService = SSHConfigService.shared
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
@@ -19,17 +19,46 @@ struct SSHVaultApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
+        MenuBarManager.shared.applyActivationPolicy()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            if #available(macOS 14.0, *) {
-                NSApp.activate()
-            } else {
-                NSApp.activate(ignoringOtherApps: true)
+        let menuBar = MenuBarManager.shared
+        let silentLaunch = menuBar.hideWindowOnAutoLaunch && MenuBarManager.wasLaunchedAtLogin()
+        menuBar.suppressInitialWindow = silentLaunch
+        menuBar.setupStatusItem()
+
+        if silentLaunch {
+            for window in NSApp.windows where window.canBecomeMain {
+                menuBar.registerMainWindow(window)
+                window.orderOut(nil)
             }
-            NSApp.windows.first?.makeKeyAndOrderFront(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                if menuBar.suppressInitialWindow {
+                    for window in NSApp.windows where window.canBecomeMain {
+                        menuBar.registerMainWindow(window)
+                        window.orderOut(nil)
+                    }
+                }
+            }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                if let window = NSApp.windows.first(where: { $0.canBecomeMain }) {
+                    menuBar.registerMainWindow(window)
+                }
+                menuBar.showMainWindow()
+            }
         }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            MenuBarManager.shared.showMainWindow()
+        }
+        return true
     }
 }

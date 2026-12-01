@@ -3,6 +3,7 @@ import SwiftUI
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var tm = ThemeManager.shared
+    @ObservedObject private var lm = LanguageManager.shared
 
     private var t: AppTheme { tm.current }
     private var version: String {
@@ -21,11 +22,14 @@ struct AboutView: View {
                 .font(.system(size: 22, weight: .bold))
                 .foregroundColor(t.foreground)
 
-            Text("Version \(version)")
+            Text(lm.isChinese ? "版本 \(version)" : "Version \(version)")
                 .font(.system(size: 12, design: .monospaced))
                 .foregroundColor(t.secondary)
 
-            Text("A lightweight macOS SSH connection manager.\nManage hosts, keys, and SFTP connections.")
+            Text(L10n.t(
+                "A lightweight macOS SSH connection manager.\nManage hosts, keys, and SFTP connections.",
+                "轻量级 macOS SSH 连接管理器。\n轻松管理主机配置、SSH 密钥与 SFTP 连接。"
+            ))
                 .font(.system(size: 12))
                 .foregroundColor(t.secondary)
                 .multilineTextAlignment(.center)
@@ -35,8 +39,8 @@ struct AboutView: View {
 
             VStack(spacing: 8) {
                 linkRow(label: "GitHub", url: "https://github.com/LZDevs/SSHVault", icon: "chevron.left.forwardslash.chevron.right")
-                linkRow(label: "Releases", url: "https://github.com/LZDevs/SSHVault/releases", icon: "arrow.down.circle")
-                linkRow(label: "Report Issue", url: "https://github.com/LZDevs/SSHVault/issues", icon: "exclamationmark.bubble")
+                linkRow(label: L10n.t("Releases", "发布版本"), url: "https://github.com/LZDevs/SSHVault/releases", icon: "arrow.down.circle")
+                linkRow(label: L10n.t("Report Issue", "反馈问题"), url: "https://github.com/LZDevs/SSHVault/issues", icon: "exclamationmark.bubble")
             }
 
             Divider().padding(.horizontal, 30)
@@ -45,8 +49,8 @@ struct AboutView: View {
                 .font(.system(size: 11))
                 .foregroundColor(t.secondary.opacity(0.6))
 
-            Button("Close") { dismiss() }
-                .buttonStyle(.borderedProminent)
+            Button(L10n.t("Close", "关闭")) { dismiss() }
+                .adaptiveActionButtonStyle(prominent: true)
                 .keyboardShortcut(.cancelAction)
 
             Spacer().frame(height: 8)
