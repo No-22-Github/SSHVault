@@ -26,14 +26,26 @@ struct ContentView: View {
     private var showRightPanel: Bool { editingHost != nil || showingAddHost }
 
     var body: some View {
-        HStack(spacing: 0) {
-            iconRail
-            Rectangle().fill(t.secondary.opacity(0.15)).frame(width: 0.5)
-            centerPanel.frame(minWidth: 280).layoutPriority(1)
-            if showRightPanel {
+        VStack(spacing: 0) {
+            // Custom seamless titlebar strip matching active theme background
+            ZStack {
+                Text("SSHVault")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(t.foreground.opacity(0.8))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .background(t.background)
+
+            HStack(spacing: 0) {
+                iconRail
                 Rectangle().fill(t.secondary.opacity(0.15)).frame(width: 0.5)
-                rightPanel.frame(width: 380)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                centerPanel.frame(minWidth: 280).layoutPriority(1)
+                if showRightPanel {
+                    Rectangle().fill(t.secondary.opacity(0.15)).frame(width: 0.5)
+                    rightPanel.frame(width: 380)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
         }
         .background(t.background.ignoresSafeArea())

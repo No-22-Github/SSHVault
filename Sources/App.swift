@@ -12,23 +12,26 @@ struct SSHVaultApp: App {
                 .environmentObject(configService)
                 .frame(minWidth: 850, minHeight: 450)
         }
-        .windowStyle(.titleBar)
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1050, height: 650)
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var isSilentLaunch = false
+
     func applicationWillFinishLaunching(_ notification: Notification) {
-        MenuBarManager.shared.applyActivationPolicy()
+        let menuBar = MenuBarManager.shared
+        isSilentLaunch = menuBar.hideWindowOnAutoLaunch && MenuBarManager.wasLaunchedAtLogin()
+        menuBar.applyInitialActivationPolicy(silentLaunch: isSilentLaunch)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menuBar = MenuBarManager.shared
-        let silentLaunch = menuBar.hideWindowOnAutoLaunch && MenuBarManager.wasLaunchedAtLogin()
-        menuBar.suppressInitialWindow = silentLaunch
+        menuBar.suppressInitialWindow = isSilentLaunch
         menuBar.setupStatusItem()
 
-        if silentLaunch {
+        if isSilentLaunch {
             for window in NSApp.windows where window.canBecomeMain {
                 menuBar.registerMainWindow(window)
                 window.orderOut(nil)

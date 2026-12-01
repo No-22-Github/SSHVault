@@ -9,13 +9,15 @@ private let menuBarLogger = Logger(subsystem: "com.lzdevs.sshvault", category: "
 final class MenuBarManager: NSObject, ObservableObject {
     static let shared = MenuBarManager()
 
-    private static let showInDockKey = "showInDock"
+    private static let hideDockWhenClosedKey = "hideDockWhenClosed"
     private static let hideWindowOnAutoLaunchKey = "hideWindowOnAutoLaunch"
 
-    @Published var showInDock: Bool {
+    /// When true, closing the main window hides the Dock icon (menu bar icon remains);
+    /// reopening the main window restores the Dock icon automatically.
+    @Published var hideDockWhenClosed: Bool {
         didSet {
-            UserDefaults.standard.set(showInDock, forKey: Self.showInDockKey)
-            applyActivationPolicy(keepWindowFront: true)
+            UserDefaults.standard.set(hideDockWhenClosed, forKey: Self.hideDockWhenClosedKey)
+            syncActivationPolicyForCurrentWindowState()
         }
     }
 
@@ -42,10 +44,10 @@ final class MenuBarManager: NSObject, ObservableObject {
     private weak var mainWindow: NSWindow?
 
     private override init() {
-        if UserDefaults.standard.object(forKey: Self.showInDockKey) == nil {
-            self.showInDock = true
+        if UserDefaults.standard.object(forKey: Self.hideDockWhenClosedKey) == nil {
+            self.hideDockWhenClosed = true
         } else {
-            self.showInDock = UserDefaults.standard.bool(forKey: Self.showInDockKey)
+            self.hideDockWhenClosed = UserDefaults.standard.bool(forKey: Self.hideDockWhenClosedKey)
         }
         if UserDefaults.standard.object(forKey: Self.hideWindowOnAutoLaunchKey) == nil {
             self.hideWindowOnAutoLaunch = true
@@ -161,28 +163,45 @@ final class MenuBarManager: NSObject, ObservableObject {
         }
     }
 
-    func applyActivationPolicy(keepWindowFront: Bool = false) {
-        let policy: NSApplication.ActivationPolicy = showInDock ? .regular : .accessory
-        NSApp.setActivationPolicy(policy)
-        if keepWindowFront {
-            DispatchQueue.main.async { [weak self] in
-                self?.showMainWindow()
+    func applyInitialActivationPolicy(silentLaunch: Bool) {
+        if silentLaunch && hideDockWhenClosed {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+
+    func syncActivationPolicyForCurrentWindowState() {
+        let hasVisibleMainWindow = (mainWindow?.isVisible == true)
+            || NSApp.windows.contains(where: { $0.canBecomeMain && $0.isVisible })
+        if hasVisibleMainWindow || !hideDockWhenClosed {
+            if NSApp.activationPolicy() != .regular {
+                NSApp.setActivationPolicy(.regular)
+            }
+        } else {
+            if NSApp.activationPolicy() != .accessory {
+                NSApp.setActivationPolicy(.accessory)
             }
         }
     }
 
     func showMainWindow() {
         suppressInitialWindow = false
-        if #available(macOS 14.0, *) {
-            NSApp.activate()
-        } else {
-            NSApp.activate(ignoringOtherApps: true)
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
         }
-        if let window = mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
-            if window.isMiniaturized {
-                window.deminiaturize(nil)
+        DispatchQueue.main.async { [weak self] in
+            if #available(macOS 14.0, *) {
+                NSApp.activate()
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
             }
-            window.makeKeyAndOrderFront(nil)
+            if let window = self?.mainWindow ?? NSApp.windows.first(where: { $0.canBecomeMain }) {
+                if window.isMiniaturized {
+                    window.deminiaturize(nil)
+                }
+                window.makeKeyAndOrderFront(nil)
+            }
         }
     }
 
@@ -375,6 +394,11 @@ final class MenuBarManager: NSObject, ObservableObject {
 extension MenuBarManager: NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         sender.orderOut(nil)
+        if hideDockWhenClosed {
+            DispatchQueue.main.async {
+                NSApp.setActivationPolicy(.accessory)
+            }
+        }
         return false
     }
 }
