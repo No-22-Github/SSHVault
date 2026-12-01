@@ -37,6 +37,7 @@ struct ContentView: View {
             }
         }
         .background(t.background.ignoresSafeArea())
+        .adaptiveWindowBackground(t.background)
         .background(WindowTitlebarStyler(color: t.background))
         .preferredColorScheme(t.isDark ? .dark : .light)
         .animation(.easeInOut(duration: 0.2), value: showRightPanel)
