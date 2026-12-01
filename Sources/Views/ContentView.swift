@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var showingTermiusImport = false
     @State private var showingAbout = false
     @State private var exportDocument: SSHConfigDocument?
+    @Namespace private var railNamespace
 
     private var t: AppTheme { tm.current }
     private var showRightPanel: Bool { editingHost != nil || showingAddHost }
@@ -35,7 +36,7 @@ struct ContentView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .background(t.background)
+        .background(t.background.ignoresSafeArea())
         .background(WindowTitlebarStyler(color: t.background))
         .preferredColorScheme(t.isDark ? .dark : .light)
         .animation(.easeInOut(duration: 0.2), value: showRightPanel)
@@ -102,29 +103,49 @@ struct ContentView: View {
 
     private func railButton(_ section: NavSection, icon: String, label: String) -> some View {
         let isActive = selectedNav == section
-        return Button { selectedNav = section } label: {
-            VStack(spacing: 1) {
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: isActive ? .semibold : .regular))
-                    .frame(width: 28, height: 22)
-                Text(label)
-                    .font(.system(size: 9, weight: isActive ? .semibold : .regular))
+        return Button {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
+                selectedNav = section
             }
-            .foregroundColor(isActive ? t.accent : t.secondary)
-            .frame(width: 50, height: 42)
-            .background {
-                if isActive {
-                    Color.clear
-                        .glassRoundedControl(
-                            cornerRadius: 10,
-                            tint: t.accent.opacity(0.2),
-                            fallbackFill: t.accent.opacity(0.15)
-                        )
-                }
-            }
-            .contentShape(Rectangle())
+        } label: {
+            railButtonContent(icon: icon, label: label, isActive: isActive)
         }
-        .buttonStyle(.plain).help(label).accessibilityLabel(label)
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder
+    private func railButtonContent(icon: String, label: String, isActive: Bool) -> some View {
+        let base = VStack(spacing: 2) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: isActive ? .semibold : .regular))
+                .frame(width: 28, height: 21)
+            Text(label)
+                .font(.system(size: 9.5, weight: isActive ? .semibold : .regular))
+        }
+        .foregroundColor(isActive ? t.accent : t.secondary)
+        .frame(width: 48, height: 42)
+        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+        if #available(macOS 26.0, *) {
+            if isActive {
+                base
+                    .glassEffect(
+                        .regular.tint(t.accent.opacity(0.22)).interactive(),
+                        in: .rect(cornerRadius: 11)
+                    )
+                    .glassEffectID("railSelection", in: railNamespace)
+            } else {
+                base
+            }
+        } else {
+            base
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(isActive ? t.accent.opacity(0.15) : Color.clear)
+                )
+        }
     }
 
     // MARK: - Center / Right
